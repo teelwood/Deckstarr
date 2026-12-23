@@ -10,16 +10,20 @@ Choose one method. [Deckstarr 0.1.0](https://github.com/teelwood/Deckstarr/relea
 
 | You run                         | Start here                     | What it fetches                      |
 | ------------------------------- | ------------------------------ | ------------------------------------ |
-| Docker on Linux                 | [Compose](#docker-compose)     | A versioned image for AMD64 or ARM64 |
+| Docker on Linux                 | [Compose](#docker-compose)     | A prebuilt AMD64 or ARM64 image      |
 | A Linux host without containers | [systemd](#linux-with-systemd) | A prebuilt runtime and service files |
 | Kubernetes                      | [Helm](#kubernetes-with-helm)  | A chart and its matching image       |
 
 ### Docker Compose
 
-Use Docker with Compose 2.24 or later on Linux AMD64 or ARM64. In a new directory, download the release file and start Deckstarr.
+Use Docker with Compose 2.24 or later on Linux AMD64 or ARM64. In an empty directory, set the architecture below for your host and run the commands. The image archive can be removed after loading.
 
 ```sh
-curl -fsSL https://github.com/teelwood/Deckstarr/releases/latest/download/compose.yaml -o compose.yaml &&
+base=https://github.com/teelwood/Deckstarr/releases/download/v0.1.0
+arch=amd64  # Use arm64 on 64-bit ARM hosts
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+  curl -fsSL "$base/deckstarr-linux-$arch.tar.gz" -o deckstarr-image.tar.gz &&
+  docker load -i deckstarr-image.tar.gz &&
   docker compose up -d --wait
 ```
 
@@ -34,11 +38,12 @@ curl -fsSL https://github.com/teelwood/Deckstarr/releases/latest/download/instal
 
 ### Kubernetes with Helm
 
-Use Helm 3.8 or later and kubectl with a cluster that provides persistent storage. Check your cluster with `kubectl config current-context` first. Keep the port forward running.
+Use Helm 3.8 or later and kubectl. Check the cluster with `kubectl config current-context`. [Load the matching image on every eligible node](docs/install.md#load-the-release-image) before installing the chart. Keep the port forward running.
 
 ```sh
-helm upgrade --install deckstarr oci://ghcr.io/teelwood/charts/deckstarr \
-  --namespace deckstarr --create-namespace --wait
+curl -fsSL https://github.com/teelwood/Deckstarr/releases/download/v0.1.0/deckstarr-0.1.0.tgz -o deckstarr-0.1.0.tgz &&
+  helm upgrade --install deckstarr ./deckstarr-0.1.0.tgz --set image.pullPolicy=Never \
+    --namespace deckstarr --create-namespace --wait
 kubectl -n deckstarr port-forward svc/deckstarr 4780:4780
 ```
 

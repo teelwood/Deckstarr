@@ -21,7 +21,7 @@ The web UI and API share port 4780. Compose and systemd listen on the host’s l
 ssh -N -L 4780:127.0.0.1:4780 user@server
 ```
 
-For Kubernetes, use the [kubectl port forward](#install-from-github-container-registry). Keep the forwarding terminal open. For permanent access, serve Deckstarr at the root of its own HTTPS hostname and [preserve the Host header](#access-and-data).
+For Kubernetes, use the [kubectl port forward](#load-the-release-image). Keep the forwarding terminal open. For permanent access, serve Deckstarr at the root of its own HTTPS hostname and [preserve the Host header](#access-and-data).
 
 ## First sign-in
 
@@ -55,11 +55,11 @@ Wait for the replacement process, reload the page, and repeat [first sign-in](#f
 
 Back up your integration settings, credentials and admin storage first. Keep the same browser profile and URL to see your saved board.
 
-| Method  | Update                                                                                    | Keep                                                           |
-| ------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Compose | [Replace the release file or pull `latest`](#upgrade-or-roll-back)                        | Project name, directory, `.env`, `private/` and `admin` volume |
-| systemd | [Run the release installer again](#install-directly-from-github)                          | `/etc/deckstarr/` and `/var/lib/deckstarr/`                    |
-| Helm    | [Rerun the OCI install command](#install-from-github-container-registry) with your values | Release name, namespace, Secrets and admin claim               |
+| Method  | Update                                                                                 | Keep                                                           |
+| ------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| Compose | [Load the new image and replace the release file](#upgrade-or-roll-back)               | Project name, directory, `.env`, `private/` and `admin` volume |
+| systemd | [Run the release installer again](#install-directly-from-github)                       | `/etc/deckstarr/` and `/var/lib/deckstarr/`                    |
+| Helm    | [Import the new image and upgrade the chart](#load-the-release-image) with your values | Release name, namespace, Secrets and admin claim               |
 
 If you see **Set up admin** after an upgrade and already had an account, check the mounted storage before creating a new one.
 
@@ -67,19 +67,23 @@ If you see **Set up admin** after an upgrade and already had an account, check t
 
 ### Install from a GitHub Release
 
-Use Docker with Compose 2.24 or later on Linux AMD64 or ARM64. In an empty directory, download [compose.yaml](https://github.com/teelwood/Deckstarr/releases/latest/download/compose.yaml) and start the service.
+Use Docker with Compose 2.24 or later on Linux AMD64 or ARM64. Use an empty directory. Run `uname -m` on the Docker host. Set `arch=amd64` for `x86_64` or `arch=arm64` for `aarch64`. You can also transfer the two files to an offline machine and run just the Docker commands.
 
 ```sh
-curl -fsSL https://github.com/teelwood/Deckstarr/releases/latest/download/compose.yaml -o compose.yaml &&
+base=https://github.com/teelwood/Deckstarr/releases/download/v0.1.0
+arch=amd64  # Use arm64 on 64-bit ARM hosts
+curl -fsSL "$base/compose.yaml" -o compose.yaml &&
+  curl -fsSL "$base/deckstarr-linux-$arch.tar.gz" -o deckstarr-image.tar.gz &&
+  docker load -i deckstarr-image.tar.gz &&
   docker compose up -d --wait
 docker compose ps
 ```
 
-The file pins the image version. Docker selects the matching architecture. Open [Deckstarr](http://127.0.0.1:4780/) on the host and [create your password](#first-sign-in).
+The file pins the image version. It uses the locally loaded image. If Docker reports that the image is missing, check the tag and confirm you loaded the matching archive. Open [Deckstarr](http://127.0.0.1:4780/) on the host and [create your password](#first-sign-in).
 
 ### Upgrade or roll back
 
-Download the file for the desired release in the same directory. Replace `v0.1.0` below with that tag. Check the differences before replacing your file and carry over any local edits.
+Load the desired release’s matching Docker archive with `docker load -i deckstarr-image.tar.gz` after downloading it under that name. Download the corresponding Compose file in the same directory. Replace `v0.1.0` below with that tag. Check the differences before replacing your file and carry over any local edits.
 
 ```sh
 curl -fsSL https://github.com/teelwood/Deckstarr/releases/download/v0.1.0/compose.yaml -o compose.next.yaml
@@ -90,8 +94,6 @@ diff -u compose.yaml compose.next.yaml
 After review, run `mv compose.next.yaml compose.yaml` and `docker compose up -d --wait`.
 
 **Keep the admin volume.** Running `docker compose down -v` deletes the admin account.
-
-To follow the newest release, use `image: ghcr.io/teelwood/deckstarr:latest` in the file. Run `docker compose pull` followed by `docker compose up -d --wait` to update.
 
 ### LAN and integration settings
 
@@ -109,10 +111,10 @@ Add integration variables to `.env` and place optional sources in `private/sourc
 
 ### Plain Docker
 
-You can also run the published image without Compose. This example stores the admin account in a named volume.
+After loading the [release image](#install-from-a-github-release), you can also run it without Compose. This example stores the admin account in a named volume.
 
 ```sh
-docker run -d --name deckstarr --restart unless-stopped --read-only --cap-drop ALL \
+docker run -d --pull never --name deckstarr --restart unless-stopped --read-only --cap-drop ALL \
   -v deckstarr-admin:/var/lib/deckstarr \
   --security-opt no-new-privileges -p 127.0.0.1:4780:4780 ghcr.io/teelwood/deckstarr:v0.1.0
 ```
@@ -160,19 +162,24 @@ To uninstall, run `sudo systemctl disable --now deckstarr`, remove `/etc/systemd
 
 Use Helm, kubectl and a cluster with a default storage class or matching pre-provisioned volume. The chart creates a single Deployment, a ClusterIP Service and a 64 MiB ReadWriteOnce claim for the admin account. It keeps the claim on uninstall. Upgrades replace the pod before mounting the claim in its successor, briefly interrupting service. The image runs as a non-root user with a read-only root filesystem.
 
-### Install from GitHub Container Registry
+### Load the release image
 
-Use Helm 3.8 or later. Check the target cluster with `kubectl config current-context`. The chart and its matching image are public. Helm creates the namespace if needed.
+Use Helm 3.8 or later. Check the cluster with `kubectl config current-context` and the node architectures with `kubectl get nodes -L kubernetes.io/arch`. Download the matching [AMD64](https://github.com/teelwood/Deckstarr/releases/download/v0.1.0/deckstarr-linux-amd64.tar.gz) or [ARM64](https://github.com/teelwood/Deckstarr/releases/download/v0.1.0/deckstarr-linux-arm64.tar.gz) archive. Install it on every node that can run Deckstarr. The image name includes `ghcr.io` as a local tag. The commands below disable registry pulls.
+
+- **kind** — Run `docker load -i deckstarr-linux-amd64.tar.gz` and then `kind load docker-image ghcr.io/teelwood/deckstarr:v0.1.0` for the default cluster. Use `--name` for a named cluster.
+- **containerd** — On each node, run `gzip -dc deckstarr-linux-amd64.tar.gz | sudo ctr -n k8s.io images import -`. For K3s use `sudo k3s ctr -n k8s.io images import -` on the right side of the pipe.
+- **Other clusters** — Import the matching archive with the node runtime’s image import tool. Loading it on your workstation alone does not make it available on remote nodes.
+
+Substitute the ARM64 filename for ARM nodes. Use the same release for the chart and the image. Helm creates the namespace if needed.
 
 ```sh
-helm upgrade --install deckstarr oci://ghcr.io/teelwood/charts/deckstarr \
-  --namespace deckstarr --create-namespace --wait
+curl -fsSL https://github.com/teelwood/Deckstarr/releases/download/v0.1.0/deckstarr-0.1.0.tgz -o deckstarr-0.1.0.tgz &&
+  helm upgrade --install deckstarr ./deckstarr-0.1.0.tgz --set image.pullPolicy=Never \
+    --namespace deckstarr --create-namespace --wait
 kubectl -n deckstarr port-forward svc/deckstarr 4780:4780
 ```
 
-Open [Deckstarr](http://127.0.0.1:4780/) while the forward runs. Use another terminal for [first sign-in](#first-sign-in). To pin release `v0.1.0`, add `--version 0.1.0` to the Helm command. For upgrades, include your values file with `-f` and keep the release name and namespace. Remove old local image overrides when switching to the published chart.
-
-For `ImagePullBackOff`, use `kubectl -n deckstarr describe pods` to check the requested version, node architecture and registry connectivity.
+Open [Deckstarr](http://127.0.0.1:4780/) while the forward runs. Use another terminal for [first sign-in](#first-sign-in). For upgrades, import the new images first, use that release’s chart file and include your values with `-f`. Keep the release name and namespace to retain the admin account.
 
 ### Integration Secrets and Ingress
 
@@ -195,14 +202,14 @@ ingress:
   tlsSecret: board-tls
 ```
 
-Apply the saved values on each install and upgrade. Include `--version` if you want to stay on a specific chart version.
+Apply the saved values on each install and upgrade. Use the chart file that matches the image loaded on the nodes.
 
 ```sh
-helm upgrade --install deckstarr oci://ghcr.io/teelwood/charts/deckstarr -n deckstarr -f ~/deckstarr-values.yaml --wait
+helm upgrade --install deckstarr ./deckstarr-0.1.0.tgz --set image.pullPolicy=Never -n deckstarr -f ~/deckstarr-values.yaml --wait
 kubectl -n deckstarr get pods,svc,ingress
 ```
 
-The chart adds its Service names and enabled Ingress hostname to the allowed hosts. For direct NodePort or LoadBalancer access, set `service.type` and list the browser-facing IPs or names in `allowedHosts`. Adjust `service.port` for a different Service port. Run `helm show values oci://ghcr.io/teelwood/charts/deckstarr` to see all defaults.
+The chart adds its Service names and enabled Ingress hostname to the allowed hosts. For direct NodePort or LoadBalancer access, set `service.type` and list the browser-facing IPs or names in `allowedHosts`. Adjust `service.port` for a different Service port. Run `helm show values ./deckstarr-0.1.0.tgz` to see all defaults.
 
 After changing external Secrets or reloading the same local image tag, run `kubectl -n deckstarr rollout restart deployment/deckstarr`. If you maintain your own image, change the image tag in your values file and rerun Helm. Use `kubectl -n deckstarr logs deployment/deckstarr` for logs. An `ErrImageNeverPull` event means the selected node lacks the image. Use `helm uninstall deckstarr -n deckstarr` to remove the release. Separately created Secrets remain in the namespace.
 
