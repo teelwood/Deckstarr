@@ -1,6 +1,44 @@
 # Connect services to Deckstarr
 
-Open **Edit layout → Add widget → Integrations** and choose a preset or **Custom JSON API**. Copy the configuration object into the array in `sources.json`. Use a URL reachable from Deckstarr and store credentials in the server environment. Anyone who can sign in to the board can see your configured fields.
+## Connect in the dashboard
+
+Open **Edit layout → Add widget → Integrations**. Choose a service, enter its base URL as reachable from Deckstarr and paste a read-only key if required. Include any proxy prefix. Choose **Test and connect**, then pick a field to add a widget. Changes take effect immediately. Anyone signed in as admin can see the readings and manage connections.
+
+<img src="assets/integrations.png" alt="Deckstarr Integrations panel showing a connected Sonarr service and its readings" width="340">
+
+When you open **Integrations**, Deckstarr checks public status endpoints for Jellyfin, Nextcloud, Immich, Home Assistant, Prometheus, Sonarr, Radarr, Prowlarr, Lidarr and Readarr. Detected services appear first. Verify the suggested address before entering a key. Detection never sends a saved key or connects a service automatically.
+
+Deckstarr checks the service’s lowercase DNS name on the server network, the dashboard’s private IPv4 address when opened by IP, and any existing Jellyfin base URL. The checks use default HTTP ports and cache results for a minute. Docker service names usually work on a shared network. For other containers, proxy prefixes, custom ports, HTTPS or services without public status endpoints, choose the preset and enter the URL directly.
+
+### Add another instance
+
+In **Integrations**, select the **+** button beside a connected service (**Add another**) and give the second instance a unique source ID. Use its own address and key. You can now select readings from each instance separately. Use the settings button beside a connection to update its key or disconnect it. Disconnecting keeps the widgets in your layout.
+
+### Move an existing file source
+
+1. Keep the current entry in `sources.json` and its environment variables while you test the move.
+2. In **Integrations**, select the settings button beside the file source. For example, **Move Sonarr to dashboard** opens the connection form with the service URL filled in. Re-enter the credential if required and choose **Test and connect**.
+3. Check the readings in the existing widgets. The dashboard connection takes over the same source ID immediately. If you disconnect it, the original file entry takes over again as long as it is still configured.
+
+### Connect a custom JSON API
+
+Select **Custom JSON API**, enter a unique source ID and configure the field paths. Choose **None**, **Bearer token**, **X-Api-Key**, **Basic auth**, **Custom header** or **Query parameter** to match the API. For Basic auth in the dashboard, enter `username:password`. For a custom header or query parameter, enter its name and any required prefix or suffix. Prefer a header when the service supports it, since query parameters can appear in access logs.
+
+Use HTTPS to protect the dashboard and service credentials. Keys are stored in plaintext in the server’s private `connections.json` beside `admin.json`. Restrict access to that directory and its backups. Connection settings are separate from browser layouts. Resetting the admin password preserves the connections.
+
+## Proxmox storage
+
+For Proxmox VE enter the node name and an audit token in the form `user@realm!tokenid=secret`. For a cluster-issued certificate, expand **Use a private cluster CA** and paste the public certificate from `/etc/pve/pve-root-ca.pem`. Use the node hostname on the certificate. Deckstarr limits this trust to the Proxmox connection.
+
+The **Proxmox VE** preset reads the node status from `/api2/json/nodes/<node>/status` and adds two companion lists. Enter the Proxmox host's reachable HTTPS base URL and the node name. A Docker container inside a Proxmox container can use this same connection to read the host's inventory from Proxmox.
+
+Add **Physical drives** for the node's device paths, models and drive capacities. Add **Configured storage** for used, total and free capacity reported for each storage ID. A drive can contain several configured storages, and a storage can span several drives or use a remote server. The two lists use the same connection as CPU and memory. Each remains usable if another endpoint fails.
+
+Use a read-only API token with `Sys.Audit` on `/nodes/<node>` and `Datastore.Audit` on `/storage/<id>` for each storage ID you want to see. Proxmox lists only the storage IDs visible to the token. An em dash indicates an unavailable capacity. [Proxmox API reference](https://pve.proxmox.com/pve-docs/api-viewer/).
+
+## Optional file setup
+
+File definitions remain available and keep their credentials until you move a source into the dashboard. To manage sources through files, open **Manual file setup** and copy the configuration into the array in `sources.json`. Store credentials in the server environment.
 
 | Install | Settings and credentials       | Source definitions                                        | Apply changes                                                                                                                                      |
 | ------- | ------------------------------ | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -16,15 +54,17 @@ Reopen **Integrations** and choose a field. Use **Customize endpoint and fields*
 
 CPU and memory describe the environment visible to the server process. Disk use refers to the filesystem containing the app. A container or VM may report different readings from the physical host.
 
-The status endpoint shares samples across tabs for two seconds. Its `history` array contains up to 60 earlier CPU, memory and disk percentage samples from the past two minutes, oldest first. Opening the dashboard after startup or a long idle period starts an empty graph. Missing readings have a JSON value of `null`. CPU needs elapsed CPU ticks between measurements.
+`CPU cores in use` counts logical cores with more than 5% utilization in the interval between samples. `Per-core load` lists the utilization of each logical core for comparison bars. Both become unavailable when the core count changes between samples. `RAM used` and `RAM total` report GiB alongside the memory percentage.
+
+The status endpoint shares samples across tabs for two seconds. Its `history` array contains up to 60 earlier samples from the past two minutes, oldest first, for the built-in numeric readings (CPU, memory, disk, uptime, core counts, RAM and disk capacities). Opening the dashboard restores those series so area and column charts have history immediately. Missing readings have a JSON value of `null`. CPU and core utilization need elapsed CPU ticks between measurements.
 
 ## Jellyfin
 
-Set `JELLYFIN_URL` to your server's HTTP or HTTPS base URL, including any path prefix such as `/jellyfin`. Leave it unset to disable the integration. With only the URL, the backend reads public system information to check availability. Set `JELLYFIN_API_KEY` in the dashboard process environment to enable the active stream count. The browser receives the server origin, connectivity state and aggregate count. A session counts when it has a now-playing item and playback is unpaused. Zero indicates an authenticated response with no playing sessions. An unreachable service is offline. A rejected key or unexpected response produces an error state. [Jellyfin system API](https://typescript-sdk.jellyfin.org/classes/generated-client.SystemApi.html) and [Jellyfin session model](https://typescript-sdk.jellyfin.org/interfaces/generated-client.SessionInfoDto.html).
+Connect Jellyfin in the dashboard for library fields and the built-in active stream count. A saved dashboard connection takes precedence for the built-in widget even when `JELLYFIN_URL` is set in the environment, so you can manage it without editing or restarting Docker files. Without a saved connection, an explicit `JELLYFIN_URL` takes precedence for the built-in widget. With that setting, add `JELLYFIN_API_KEY` in the environment for streams or omit the key for availability only. The browser receives the server origin, connectivity state and aggregate count. A session counts when it has a now-playing item and playback is unpaused. Zero indicates an authenticated response with no playing sessions. An unreachable service is offline. A rejected key or unexpected response produces an error state. [Jellyfin system API](https://typescript-sdk.jellyfin.org/classes/generated-client.SystemApi.html) and [Jellyfin session model](https://typescript-sdk.jellyfin.org/interfaces/generated-client.SessionInfoDto.html).
 
 ## Service presets
 
-Add entries to the same `sources.json` array shown below. For a preset, use the server's **base URL**, including any reverse proxy prefix. Set keys in the server environment and restart Deckstarr. For example, set `SONARR_KEY` to a Sonarr API key, `PVE_READ` to a Proxmox token in the form `user@realm!tokenid=secret`, and `HA_TOKEN` to a Home Assistant token.
+Prefer the **Integrations** picker for new connections; it works in the app without file edits or restarts. The file setup below is optional and useful for automation or custom endpoints. Add entries to the same `sources.json` array shown below. For a preset, use the server's **base URL**, including any reverse proxy prefix. Set keys in the server environment and restart Deckstarr. For example, set `SONARR_KEY` to a Sonarr API key, `PVE_READ` to a Proxmox token in the form `user@realm!tokenid=secret`, and `HA_TOKEN` to a Home Assistant token.
 
 ```json
 [
@@ -80,7 +120,7 @@ Suggestions cover the current response, skipping null scalars, using the first n
 
 ## API integrations
 
-Configure endpoints in the same `sources.json` array as the single metrics below. Restart Deckstarr after changes. Everyone with access to the dashboard can read every configured field, even if no widget shows it. Choose read-only endpoints and least-privilege credentials. Some GET requests have side effects. Never select keys, account details or other sensitive data for display.
+For most APIs, choose **Custom JSON API** in the Integrations picker and paste the credential in the app. The optional file configuration below configures endpoints in the same `sources.json` array as the single metrics below. Restart Deckstarr after file changes. Everyone with access to the dashboard can read every configured field, even if no widget shows it. Choose read-only endpoints and least-privilege credentials. Some GET requests have side effects. Never select keys, account details or other sensitive data for display.
 
 For example, to monitor a pool with a response like `{"disks":[{"name":"A","used":12},{"name":"B","used":0}],"healthy":true}`, put the token in the service environment as `POOL_TOKEN` and use this entry.
 
@@ -118,7 +158,7 @@ For example, to monitor a pool with a response like `{"disks":[{"name":"A","used
 ]
 ```
 
-The server projects all fields from one JSON GET. The browser cannot choose the upstream URL or see the full response. Polling happens on demand at most once every `interval` seconds (2–86400, default 30). The board may refresh more frequently and repeat the last sample. Authentication problems, network failures and invalid responses clear affected values on the next upstream poll. A successful response with a missing field leaves that field unavailable.
+The server projects all custom fields from one JSON GET. Only the chosen fields reach the browser. Dashboard settings cannot redirect file-managed requests or reuse their credentials. Polling happens on demand at most once every `interval` seconds (2–86400, default 30). The board may refresh more frequently and repeat the last sample. Authentication problems, network failures and invalid responses clear affected values on the next upstream poll. A successful response with a missing field leaves that field unavailable. Every projected field—number, text, count, keys, list, sum or average—uses the same widget data object with its source and display capabilities, so a widget can switch among the views that fit the field's shape.
 
 - Keep source and field IDs stable, unique within their group and at most 63 characters each. The metric named `pool.used` can be selected for charts and threshold reactions. A malformed field or duplicate field ID invalidates that source.
 - Use a complete endpoint URL. Repeat the entry with a different ID to read another endpoint using the same `authEnv`. For a query-only API replace `authHeader` with `authQuery` (for example, `"apikey"`). Upstream access logs may record query credentials. Optional `authPrefix` and `authSuffix` wrap the environment value. Omit all auth fields for a public endpoint.

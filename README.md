@@ -1,80 +1,70 @@
 # Deckstarr
 
-Deckstarr is a self-hosted dashboard for your homelab. Put server readings, shortcuts and service data on one page. Track a Sonarr queue, show active Jellyfin streams or play a short animation when a server comes back online.
+Deckstarr puts server readings, shortcuts and service data on a self-hosted dashboard. Compare CPU load across cores, check a Proxmox storage pool or see how many Jellyfin streams are playing.
 
-[Install](#install) · [First login](#first-login) · [Connect services](#connect-services) · [Customize your board](docs/board.md) · [Upgrade](docs/install.md#upgrades)
+[Install](#installation) · [Upgrade from v0.1.0](docs/install.md#upgrades) · [Connect services](docs/sources.md) · [Customize your board](docs/board.md) · [Changelog](#changelog)
 
-## Install
+<img src="docs/assets/dashboard-overview.png" alt="Deckstarr dashboard showing CPU history, memory, storage and Jellyfin streams with a three-tone border" width="1200">
 
-Choose one method. [Deckstarr 0.1.0](https://github.com/teelwood/Deckstarr/releases/tag/v0.1.0) is the first public release. You can download and install it without a GitHub account or registry token. After installation, [set your own admin password](#first-login).
+## Installation
 
-| You run                         | Start here                     | What it fetches                      |
-| ------------------------------- | ------------------------------ | ------------------------------------ |
-| Docker on Linux                 | [Compose](#docker-compose)     | A prebuilt AMD64 or ARM64 image      |
-| A Linux host without containers | [systemd](#linux-with-systemd) | A prebuilt runtime and service files |
-| Kubernetes                      | [Helm](#kubernetes-with-helm)  | A chart and its matching image       |
+Choose Docker Compose, systemd or Helm. You can install [Deckstarr 0.1.1](https://github.com/teelwood/Deckstarr/releases/tag/v0.1.1) without a GitHub account or registry token. See the [full installation guide](docs/install.md) for upgrades and troubleshooting.
+
+After installation, open [http://127.0.0.1:4780](http://127.0.0.1:4780/) and [create your admin password](docs/install.md#first-sign-in).
 
 ### Docker Compose
 
-Use Docker with Compose 2.24 or later on Linux AMD64 or ARM64. In an empty directory, set the architecture below for your host and run the commands. The image archive can be removed after loading.
+Use Docker with Compose 2.24 or later on Linux AMD64 or ARM64. Run these commands in an empty directory.
 
 ```sh
-base=https://github.com/teelwood/Deckstarr/releases/download/v0.1.0
+base=https://github.com/teelwood/Deckstarr/releases/download/v0.1.1
 arch=amd64  # Use arm64 on 64-bit ARM hosts
 curl -fsSL "$base/compose.yaml" -o compose.yaml &&
-  curl -fsSL "$base/deckstarr-linux-$arch.tar.gz" -o deckstarr-image.tar.gz &&
-  docker load -i deckstarr-image.tar.gz &&
+  curl -fsSLO "$base/deckstarr-linux-$arch.tar.gz" &&
+  docker load -i "deckstarr-linux-$arch.tar.gz" &&
   docker compose up -d --wait
 ```
 
 ### Linux with systemd
 
-Use systemd 252 or later, curl and system-wide Node.js 26. The [installer](docs/install.md#install-directly-from-github) checks the runtime archive’s SHA-256 before using `sudo` to install and start Deckstarr.
+Use systemd 252 or later, curl and system-wide Node.js 26.
 
 ```sh
-curl -fsSL https://github.com/teelwood/Deckstarr/releases/latest/download/install-systemd.sh -o install-systemd.sh &&
+curl -fsSL https://github.com/teelwood/Deckstarr/releases/download/v0.1.1/install-systemd.sh -o install-systemd.sh &&
   sh install-systemd.sh
 ```
 
 ### Kubernetes with Helm
 
-Use Helm 3.8 or later and kubectl. Check the cluster with `kubectl config current-context`. [Load the matching image on every eligible node](docs/install.md#load-the-release-image) before installing the chart. Keep the port forward running.
+Use Helm 3.8 or later and kubectl. [Load the matching image on every eligible node](docs/install.md#load-the-release-image) first.
 
 ```sh
-curl -fsSL https://github.com/teelwood/Deckstarr/releases/download/v0.1.0/deckstarr-0.1.0.tgz -o deckstarr-0.1.0.tgz &&
-  helm upgrade --install deckstarr ./deckstarr-0.1.0.tgz --set image.pullPolicy=Never \
+curl -fsSL https://github.com/teelwood/Deckstarr/releases/download/v0.1.1/deckstarr-0.1.1.tgz -o deckstarr-0.1.1.tgz &&
+  helm upgrade --install deckstarr ./deckstarr-0.1.1.tgz --set image.pullPolicy=Never \
     --namespace deckstarr --create-namespace --wait
 kubectl -n deckstarr port-forward svc/deckstarr 4780:4780
 ```
 
-## First login
+## Documentation
 
-Open [http://127.0.0.1:4780](http://127.0.0.1:4780/) on the host or through a [private port forward](docs/install.md#open-the-dashboard). If you see **Sign in as admin**, use your existing password.
+- [Installation, upgrades and troubleshooting](docs/install.md)
+- [Themes, widgets, backgrounds and reactions](docs/board.md)
+- [Service connections and API fields](docs/sources.md)
+- [Releases](https://github.com/teelwood/Deckstarr/releases)
 
-1. On **Set up admin**, get the one-time code from the running instance. Use a second terminal if you’re forwarding a port.
+## Changelog
 
-   | Installation | Command                                                                               |
-   | ------------ | ------------------------------------------------------------------------------------- |
-   | Compose      | `docker compose exec deckstarr cat /var/lib/deckstarr/setup-code`                     |
-   | systemd      | `sudo cat /var/lib/deckstarr/setup-code`                                              |
-   | Helm         | `kubectl -n deckstarr exec deployment/deckstarr -- cat /var/lib/deckstarr/setup-code` |
+### v0.1.1
 
-2. Paste the code, enter a unique password of 15–128 characters twice and select **Create password**. Keep the code private. A restart before setup replaces it.
+- **Service connections.** Test and save connections from the dashboard, add several instances of the same service, or move an existing file source without rebuilding its widgets. The picker suggests detected services and includes local icons. Custom JSON connections support Basic auth, custom headers and query parameters.
+- **Proxmox VE.** View physical drives and configured storage separately. A missing reading from one endpoint leaves the others available.
+- **Widget editor.** Search readings, preview chart types and compare CPU load by core. Area and column charts can use recent server history. Editing a widget while data is unavailable keeps its saved display.
+- **Themes and borders.** Save up to 12 custom themes, give individual widgets their own colors and choose from seven border styles with up to four tones. Preview the result and adjust thickness and corner radius.
+- **Reliability and accessibility.** Retry a failed theme save without creating duplicates. Chart previews show the selected colors, keyboard focus follows border edits and compact previews leave the theme name visible.
+- **Admin passwords.** New passwords must be 7–128 characters long and include a capital letter and a number or symbol. Existing passwords keep working.
 
-Deckstarr has one account, `admin`. Open **Admin account** to change your password or sign out. If you forget your password, follow [admin recovery](docs/install.md#admin-recovery).
+[Download v0.1.1](https://github.com/teelwood/Deckstarr/releases/tag/v0.1.1) · [Upgrade guide](docs/install.md#upgrades)
 
-## Connect services
+### v0.1.0
 
-1. Open **Edit layout → Add widget → Integrations**. Search the 92 presets by service or field, or choose **Custom JSON API**.
-2. Add the configuration to the server’s `sources.json` array. Replace the example URL and set any API key in the server environment. [See file locations and examples](docs/sources.md).
-3. Apply the settings, reopen **Integrations** and pick a field. For other readings, [use `ds-search`](docs/sources.md#discover-fields) to inspect the configured endpoint.
-
-For the built-in Jellyfin widget, set `JELLYFIN_URL` to check availability. Add `JELLYFIN_API_KEY` to show active streams.
-
-## Make the board yours
-
-Open **Themes** to preview Deckstarr, Dark or Light. Use **Edit layout** to arrange widgets, **Background** to add an image, video or shader, and **Reactions** to respond to changes in your services. The [board guide](docs/board.md) covers mobile layouts, motion controls and [writing a background](docs/board.md#write-a-background).
-
-The server stores the admin account and integration settings. Your browser stores the layout, reactions and media for the exact address you use. Switching from an IP address to a hostname opens a separate board. Clearing site data erases the local board.
-
-[Install and troubleshoot](docs/install.md) · [Releases](https://github.com/teelwood/Deckstarr/releases)
+The [first public release](https://github.com/teelwood/Deckstarr/releases/tag/v0.1.0) included the widget board, media and shader backgrounds, service reactions, admin sign-in and 92 service presets. It introduced standalone downloads for Docker Compose, systemd and Helm.
